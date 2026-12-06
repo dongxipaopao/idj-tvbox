@@ -10,5 +10,14 @@
    "filterable": 0,
    "changeable": 0
   }
+ ],
+ "lives": [
+  {
+   "name": "央视频",
+   "type": 0,
+   "url": "http://127.0.0.1:8767/all.m3u",
+   "epg": "https://epg.zsdc.eu.org/t.xml.gz",
+   "ua": "qqlive"
+  }
  ]
 }
