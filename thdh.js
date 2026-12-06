@@ -475,9 +475,9 @@ const __IDJ_PLUGIN__ = {
 
 
 // ==== TVBox adapter: maps idj plugin methods to spider functions ====
-// 影匣 looks up home/category/detail/play/search as script-level functions,
-// so they are declared with their canonical names and also registered on
-// globalThis; __jsEvalReturn is kept for FongMi-style runtimes.
+// 影匣 inspects the script's exports: it needs the spider functions as named
+// exports and/or an exported `spider` object. All registration styles are
+// provided so every known loader convention finds them.
 const __P = __IDJ_PLUGIN__;
 function __vod(it) {
   it = it || {};
@@ -501,11 +501,11 @@ function __listResult(r, page) {
     list: items.map(__vod)
   });
 }
-async function init(cfg) {
+export async function init(cfg) {
   try { if (__P.init) await __P.init(cfg || {}); } catch (e) {}
   return JSON.stringify({});
 }
-async function home(filter) {
+export async function home(filter) {
   const r = await __P.home({});
   const classes = (((r && r.categories) || [])).map(function (c) {
     return { type_id: String(c.id), type_name: String(c.name || c.id) };
@@ -514,22 +514,22 @@ async function home(filter) {
   if (r && r.filters) out.filters = r.filters;
   return JSON.stringify(out);
 }
-async function homeVod() {
+export async function homeVod() {
   try {
     const r = await __P.home({});
     return JSON.stringify({ list: (((r && r.items) || [])).map(__vod) });
   } catch (e) { return JSON.stringify({ list: [] }); }
 }
-async function category(tid, pg, filter, extend) {
+export async function category(tid, pg, filter, extend) {
   const r = await __P.category({ id: String(tid), page: parseInt(pg) || 1, filter: extend || {}, extend: extend || {} });
   return __listResult(r, pg);
 }
-async function search(wd, quick, pg) {
+export async function search(wd, quick, pg) {
   if (!__P.search) return __listResult({ items: [] }, pg);
   const r = await __P.search({ keyword: String(wd || ''), page: parseInt(pg) || 1 });
   return __listResult(r, pg);
 }
-async function detail(ids) {
+export async function detail(ids) {
   const id = Array.isArray(ids) ? String(ids[0]) : String(ids);
   const r = await __P.detail({ id: id });
   const froms = [], urls = [];
@@ -554,7 +554,7 @@ async function detail(ids) {
   };
   return JSON.stringify({ list: [vod] });
 }
-async function play(flag, eid, flags) {
+export async function play(flag, eid, flags) {
   let id = String(eid), episodeId = String(eid);
   const i = id.indexOf('@@');
   if (i >= 0) { id = id.slice(0, i); episodeId = String(eid).slice(i + 2); }
@@ -577,11 +577,11 @@ async function play(flag, eid, flags) {
   if (!best) best = streams[0];
   return JSON.stringify({ parse: 0, url: best.url, header: best.headers || {} });
 }
-async function __jsEvalReturn() {
-  return { init: init, home: home, homeVod: homeVod, category: category, detail: detail, play: play, search: search };
-}
+export const spider = { init: init, home: home, homeVod: homeVod, category: category, detail: detail, play: play, search: search };
+export async function __jsEvalReturn() { return spider; }
 try {
   const g = (typeof globalThis !== 'undefined') ? globalThis : this;
   g.init = init; g.home = home; g.homeVod = homeVod; g.category = category;
-  g.detail = detail; g.play = play; g.search = search; g.__jsEvalReturn = __jsEvalReturn;
+  g.detail = detail; g.play = play; g.search = search; g.spider = spider;
+  g.__jsEvalReturn = __jsEvalReturn;
 } catch (e) {}
