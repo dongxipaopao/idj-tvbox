@@ -198,7 +198,10 @@ const __IDJ_PLUGIN__ = {
 };
 
 
-// ==== TVBox （影匣/FongMi) adapter: maps idj plugin methods to spider functions ====
+// ==== TVBox adapter: maps idj plugin methods to spider functions ====
+// 影匣 looks up home/category/detail/play/search as script-level functions,
+// so they are declared with their canonical names and also registered on
+// globalThis; __jsEvalReturn is kept for FongMi-style runtimes.
 const __P = __IDJ_PLUGIN__;
 function __vod(it) {
   it = it || {};
@@ -222,11 +225,11 @@ function __listResult(r, page) {
     list: items.map(__vod)
   });
 }
-async function __tvInit(cfg) {
+async function init(cfg) {
   try { if (__P.init) await __P.init(cfg || {}); } catch (e) {}
   return JSON.stringify({});
 }
-async function __tvHome(filter) {
+async function home(filter) {
   const r = await __P.home({});
   const classes = (((r && r.categories) || [])).map(function (c) {
     return { type_id: String(c.id), type_name: String(c.name || c.id) };
@@ -235,22 +238,22 @@ async function __tvHome(filter) {
   if (r && r.filters) out.filters = r.filters;
   return JSON.stringify(out);
 }
-async function __tvHomeVod() {
+async function homeVod() {
   try {
     const r = await __P.home({});
     return JSON.stringify({ list: (((r && r.items) || [])).map(__vod) });
   } catch (e) { return JSON.stringify({ list: [] }); }
 }
-async function __tvCategory(tid, pg, filter, extend) {
+async function category(tid, pg, filter, extend) {
   const r = await __P.category({ id: String(tid), page: parseInt(pg) || 1, filter: extend || {}, extend: extend || {} });
   return __listResult(r, pg);
 }
-async function __tvSearch(wd, quick, pg) {
+async function search(wd, quick, pg) {
   if (!__P.search) return __listResult({ items: [] }, pg);
   const r = await __P.search({ keyword: String(wd || ''), page: parseInt(pg) || 1 });
   return __listResult(r, pg);
 }
-async function __tvDetail(ids) {
+async function detail(ids) {
   const id = Array.isArray(ids) ? String(ids[0]) : String(ids);
   const r = await __P.detail({ id: id });
   const froms = [], urls = [];
@@ -275,7 +278,7 @@ async function __tvDetail(ids) {
   };
   return JSON.stringify({ list: [vod] });
 }
-async function __tvPlay(flag, eid, flags) {
+async function play(flag, eid, flags) {
   let id = String(eid), episodeId = String(eid);
   const i = id.indexOf('@@');
   if (i >= 0) { id = id.slice(0, i); episodeId = String(eid).slice(i + 2); }
@@ -298,14 +301,11 @@ async function __tvPlay(flag, eid, flags) {
   if (!best) best = streams[0];
   return JSON.stringify({ parse: 0, url: best.url, header: best.headers || {} });
 }
+try {
+  const g = (typeof globalThis !== 'undefined') ? globalThis : this;
+  g.init = init; g.home = home; g.homeVod = homeVod; g.category = category;
+  g.detail = detail; g.play = play; g.search = search;
+} catch (e) {}
 export async function __jsEvalReturn() {
-  return {
-    init: __tvInit,
-    home: __tvHome,
-    homeVod: __tvHomeVod,
-    category: __tvCategory,
-    detail: __tvDetail,
-    play: __tvPlay,
-    search: __tvSearch
-  };
+  return { init: init, home: home, homeVod: homeVod, category: category, detail: detail, play: play, search: search };
 }
