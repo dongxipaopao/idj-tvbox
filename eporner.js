@@ -298,11 +298,11 @@ async function play(flag, eid, flags) {
   if (!best) best = streams[0];
   return JSON.stringify({ parse: 0, url: best.url, header: best.headers || {} });
 }
+async function __jsEvalReturn() {
+  return { init: init, home: home, homeVod: homeVod, category: category, detail: detail, play: play, search: search };
+}
 try {
   const g = (typeof globalThis !== 'undefined') ? globalThis : this;
   g.init = init; g.home = home; g.homeVod = homeVod; g.category = category;
-  g.detail = detail; g.play = play; g.search = search;
+  g.detail = detail; g.play = play; g.search = search; g.__jsEvalReturn = __jsEvalReturn;
 } catch (e) {}
-export async function __jsEvalReturn() {
-  return { init: init, home: home, homeVod: homeVod, category: category, detail: detail, play: play, search: search };
-}
