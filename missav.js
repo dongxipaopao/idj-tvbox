@@ -274,10 +274,10 @@ const __IDJ_PLUGIN__ = {
 };
 
 
-// ==== TVBox adapter: maps idj plugin methods to spider functions ====
-// 影匣 inspects the script's exports: it needs the spider functions as named
-// exports and/or an exported `spider` object. All registration styles are
-// provided so every known loader convention finds them.
+// ==== TVBox adapter: maps idj plugin methods to a classic-script spider ====
+// YingXia loads the file as a plain script and looks for a global variable
+// named `spider` whose methods are the source implementation. The file must
+// stay free of any module syntax, so everything below is plain script code.
 const __P = __IDJ_PLUGIN__;
 function __vod(it) {
   it = it || {};
@@ -301,11 +301,11 @@ function __listResult(r, page) {
     list: items.map(__vod)
   });
 }
-export async function init(cfg) {
+async function __tvInit(cfg) {
   try { if (__P.init) await __P.init(cfg || {}); } catch (e) {}
   return JSON.stringify({});
 }
-export async function home(filter) {
+async function __tvHome(filter) {
   const r = await __P.home({});
   const classes = (((r && r.categories) || [])).map(function (c) {
     return { type_id: String(c.id), type_name: String(c.name || c.id) };
@@ -314,22 +314,22 @@ export async function home(filter) {
   if (r && r.filters) out.filters = r.filters;
   return JSON.stringify(out);
 }
-export async function homeVod() {
+async function __tvHomeVod() {
   try {
     const r = await __P.home({});
     return JSON.stringify({ list: (((r && r.items) || [])).map(__vod) });
   } catch (e) { return JSON.stringify({ list: [] }); }
 }
-export async function category(tid, pg, filter, extend) {
+async function __tvCategory(tid, pg, filter, extend) {
   const r = await __P.category({ id: String(tid), page: parseInt(pg) || 1, filter: extend || {}, extend: extend || {} });
   return __listResult(r, pg);
 }
-export async function search(wd, quick, pg) {
+async function __tvSearch(wd, quick, pg) {
   if (!__P.search) return __listResult({ items: [] }, pg);
   const r = await __P.search({ keyword: String(wd || ''), page: parseInt(pg) || 1 });
   return __listResult(r, pg);
 }
-export async function detail(ids) {
+async function __tvDetail(ids) {
   const id = Array.isArray(ids) ? String(ids[0]) : String(ids);
   const r = await __P.detail({ id: id });
   const froms = [], urls = [];
@@ -354,7 +354,7 @@ export async function detail(ids) {
   };
   return JSON.stringify({ list: [vod] });
 }
-export async function play(flag, eid, flags) {
+async function __tvPlay(flag, eid, flags) {
   let id = String(eid), episodeId = String(eid);
   const i = id.indexOf('@@');
   if (i >= 0) { id = id.slice(0, i); episodeId = String(eid).slice(i + 2); }
@@ -377,11 +377,13 @@ export async function play(flag, eid, flags) {
   if (!best) best = streams[0];
   return JSON.stringify({ parse: 0, url: best.url, header: best.headers || {} });
 }
-export const spider = { init: init, home: home, homeVod: homeVod, category: category, detail: detail, play: play, search: search };
-export async function __jsEvalReturn() { return spider; }
+async function __jsEvalReturn() {
+  return { init: __tvInit, home: __tvHome, homeVod: __tvHomeVod, category: __tvCategory, detail: __tvDetail, play: __tvPlay, search: __tvSearch };
+}
+var spider = { init: __tvInit, home: __tvHome, homeVod: __tvHomeVod, category: __tvCategory, detail: __tvDetail, play: __tvPlay, search: __tvSearch };
 try {
   const g = (typeof globalThis !== 'undefined') ? globalThis : this;
-  g.init = init; g.home = home; g.homeVod = homeVod; g.category = category;
-  g.detail = detail; g.play = play; g.search = search; g.spider = spider;
-  g.__jsEvalReturn = __jsEvalReturn;
+  g.spider = spider;
+  g.init = __tvInit; g.home = __tvHome; g.homeVod = __tvHomeVod; g.category = __tvCategory;
+  g.detail = __tvDetail; g.play = __tvPlay; g.search = __tvSearch; g.__jsEvalReturn = __jsEvalReturn;
 } catch (e) {}
