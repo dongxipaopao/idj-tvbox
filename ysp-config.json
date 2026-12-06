@@ -4,7 +4,7 @@
    "key": "ysp_live",
    "name": "央视频直播",
    "type": 3,
-   "api": "https://dongxipaopao.github.io/idj-tvbox/ysp/ysp_live.py",
+   "api": "https://dongxipaopao.github.io/idj-tvbox/ysp/ysp_live_v2.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 0,
