@@ -1,0 +1,127 @@
+{
+  "sites": [
+    {
+      "key": "idj_missav",
+      "name": "MissAV(idj转)",
+      "type": 3,
+      "api": "https://cdn.jsdelivr.net/gh/dongxipaopao/idj-tvbox@main/missav.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0,
+      "changeable": 0
+    },
+    {
+      "key": "idj_pornhub",
+      "name": "Pornhub(idj转)",
+      "type": 3,
+      "api": "https://cdn.jsdelivr.net/gh/dongxipaopao/idj-tvbox@main/pornhub.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0,
+      "changeable": 0
+    },
+    {
+      "key": "idj_xvideos",
+      "name": "XVideos(idj转)",
+      "type": 3,
+      "api": "https://cdn.jsdelivr.net/gh/dongxipaopao/idj-tvbox@main/xvideos.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0,
+      "changeable": 0
+    },
+    {
+      "key": "idj_xnxx",
+      "name": "XNXX(idj转)",
+      "type": 3,
+      "api": "https://cdn.jsdelivr.net/gh/dongxipaopao/idj-tvbox@main/xnxx.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0,
+      "changeable": 0
+    },
+    {
+      "key": "idj_youporn",
+      "name": "YouPorn(idj转)",
+      "type": 3,
+      "api": "https://cdn.jsdelivr.net/gh/dongxipaopao/idj-tvbox@main/youporn.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0,
+      "changeable": 0
+    },
+    {
+      "key": "idj_redtube",
+      "name": "RedTube(idj转)",
+      "type": 3,
+      "api": "https://cdn.jsdelivr.net/gh/dongxipaopao/idj-tvbox@main/redtube.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0,
+      "changeable": 0
+    },
+    {
+      "key": "idj_eporner",
+      "name": "Eporner(idj转)",
+      "type": 3,
+      "api": "https://cdn.jsdelivr.net/gh/dongxipaopao/idj-tvbox@main/eporner.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0,
+      "changeable": 0
+    },
+    {
+      "key": "idj_hqporner",
+      "name": "HQPorner(idj转)",
+      "type": 3,
+      "api": "https://cdn.jsdelivr.net/gh/dongxipaopao/idj-tvbox@main/hqporner.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0,
+      "changeable": 0
+    },
+    {
+      "key": "idj_jable",
+      "name": "Jable(idj转)",
+      "type": 3,
+      "api": "https://cdn.jsdelivr.net/gh/dongxipaopao/idj-tvbox@main/jable.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0,
+      "changeable": 0
+    },
+    {
+      "key": "idj_hanime1",
+      "name": "Hanime1(idj转)",
+      "type": 3,
+      "api": "https://cdn.jsdelivr.net/gh/dongxipaopao/idj-tvbox@main/hanime1.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0,
+      "changeable": 0
+    },
+    {
+      "key": "idj_tx634",
+      "name": "634影视(idj转)",
+      "type": 3,
+      "api": "https://cdn.jsdelivr.net/gh/dongxipaopao/idj-tvbox@main/tx634.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0,
+      "changeable": 0
+    },
+    {
+      "key": "idj_thdh",
+      "name": "探花视频(idj转)",
+      "type": 3,
+      "api": "https://cdn.jsdelivr.net/gh/dongxipaopao/idj-tvbox@main/thdh.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0,
+      "changeable": 0
+    }
+  ],
+  "parses": [],
+  "flags": [],
+  "ads": []
+}
