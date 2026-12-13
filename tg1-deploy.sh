@@ -101,11 +101,26 @@ if ! command -v caddy >/dev/null; then
   sudo apt-get install -y caddy
 fi
 sudo tee /etc/caddy/Caddyfile >/dev/null <<'EOF'
+{
+	email dongxipaopao@gmail.com
+}
 tg1.beipao.dpdns.org {
 	reverse_proxy 127.0.0.1:8899
 }
 EOF
-sudo systemctl restart caddy
+sudo caddy fmt --overwrite /etc/caddy/Caddyfile || true
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+# Free 80/443 if a default web server grabbed them
+for svc in apache2 nginx; do
+  if systemctl is-active --quiet $svc 2>/dev/null; then
+    echo "stopping $svc (holding 80/443)"
+    sudo systemctl disable --now $svc || true
+  fi
+done
+sudo ss -tlnp | grep -E ':(80|443) ' || true
+sudo systemctl reset-failed caddy || true
+sudo systemctl enable caddy || true
+sudo systemctl restart caddy || { sudo journalctl -u caddy -n 40 --no-pager; exit 1; }
 sleep 3
 curl -s http://127.0.0.1:8899/ ; echo
 curl -sk https://tg1.beipao.dpdns.org/ ; echo
