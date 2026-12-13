@@ -1,6 +1,11 @@
 #!/bin/bash
 # TG web proxy relay on this EC2 -> https://tg1.beipao.dpdns.org
 set -e
+# Kill old proxy versions holding 80/443/8080/8080
+sudo systemctl stop tgproxy 2>/dev/null || true
+sudo pkill -f "/opt/tgproxy/proxy.py" 2>/dev/null || true
+for port in 80 443; do sudo fuser -k ${port}/tcp 2>/dev/null || sudo ss -tlnp "sport = :${port}" 2>/dev/null | grep -o "pid=[0-9]*" | cut -d= -f2 | xargs -r sudo kill -9 2>/dev/null || true; done
+sleep 1
 sudo mkdir -p /opt/tgproxy
 sudo tee /opt/tgproxy/proxy.py >/dev/null <<'PY'
 import re, ssl, http.client
@@ -78,7 +83,7 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Type","text/plain; charset=utf-8")
         self.send_header("Content-Length",str(len(body)))
         self.end_headers(); self.wfile.write(body)
-ThreadingHTTPServer(("127.0.0.1",8899),H).serve_forever()
+ThreadingHTTPServer(("127.0.0.1",8080),H).serve_forever()
 PY
 sudo tee /etc/systemd/system/tgproxy.service >/dev/null <<'EOF'
 [Unit]
@@ -91,7 +96,8 @@ Restart=always
 WantedBy=multi-user.target
 EOF
 sudo systemctl daemon-reload
-sudo systemctl enable --now tgproxy
+sudo systemctl enable tgproxy
+sudo systemctl restart tgproxy
 if ! command -v caddy >/dev/null; then
   sudo apt-get update -y
   sudo apt-get install -y debian-keyring debian-archive-keyring apt-transport-https curl gnupg
@@ -105,7 +111,7 @@ sudo tee /etc/caddy/Caddyfile >/dev/null <<'EOF'
 	email dongxipaopao@gmail.com
 }
 tg1.beipao.dpdns.org {
-	reverse_proxy 127.0.0.1:8899
+	reverse_proxy 127.0.0.1:8080
 }
 EOF
 sudo caddy fmt --overwrite /etc/caddy/Caddyfile || true
@@ -122,6 +128,6 @@ sudo systemctl reset-failed caddy || true
 sudo systemctl enable caddy || true
 sudo systemctl restart caddy || { sudo journalctl -u caddy -n 40 --no-pager; exit 1; }
 sleep 3
-curl -s http://127.0.0.1:8899/ ; echo
+curl -s http://127.0.0.1:8080/ ; echo
 curl -sk https://tg1.beipao.dpdns.org/ ; echo
 echo "DONE: https://tg1.beipao.dpdns.org"
