@@ -1,40 +1,69 @@
 #!/bin/bash
-# tg1-fix v2 (2026-12-14): v1 restored nginx-stream -> Caddy, but the page was
-# still the nginx welcome page (response headers: Via: Caddy + Server: nginx).
-# Root cause: something (an nginx http site) already listens on 127.0.0.1:8080,
-# so tgproxy (python, hardcoded 8080) crash-loops on bind and Caddy proxies
-# the squatter's welcome page. v2:
-#   1. disables nginx http sites listening on 80/8080 (backed up, not deleted)
-#   2. moves tgproxy to a verified-free loopback port (18080+) regardless of
-#      who squats 8080, and points Caddy at that port
-#   3. verifies the backend alone BEFORE checking https, with diagnostics
+# tg1-fix v3 (2026-12-14)
+# NOTE: the "FAIL: tg1 still not returning..." screenshot after v2 was v1's
+# wording -- v2 never actually ran (old command re-run / cache). v3 prints a
+# big version banner first and last so a screenshot proves which version ran,
+# never dumps full HTML (that pushed diagnostics off-screen), and covers the
+# remaining squatter/config traps v2 missed:
+#   1. nginx http sites in conf.d/ too, not only sites-enabled/
+#   2. Caddy config path taken from the systemd unit, not assumed;
+#      stale Caddy autosave (--resume) removed so the file really applies
+#   3. tgproxy file taken from its systemd unit ExecStart
+#   4. layered checks: backend -> Caddy 9443 loopback -> stream 443 -> public
 # WhatsApp proxy container/certificate untouched. Idempotent.
 set -u
-fail() { echo "FAIL: $1"; exit 1; }
+echo "=================================================="
+echo "===== tg1-fix v3 START $(date '+%F %T') ====="
+echo "=================================================="
+diag() { echo "DIAG: $*"; }
+short() { printf '%s' "$1" | tr '\n' ' ' | cut -c1-160; }
+fail() {
+  echo "=================================================="
+  echo "===== tg1-fix v3 FAIL: $1"
+  echo "===== screenshot from 'tg1-fix v3 START' to here ====="
+  exit 1
+}
 
-echo "--- before (who listens where) ---"
-sudo ss -tlnp 2>/dev/null | grep -E ':(80|443|8080|9443|10443|18080) ' || true
-for svc in caddy nginx tgproxy; do
-  printf '%s: ' "$svc"; systemctl is-active "$svc" 2>/dev/null || true
-done
-echo "nginx http listen lines:"; sudo nginx -T 2>/dev/null | grep -E '^\s*listen\s' || true
-ls /etc/nginx/sites-enabled/ 2>/dev/null || true
-[ -f /opt/tgproxy/proxy.py ] || fail "/opt/tgproxy/proxy.py missing; tg1-deploy.sh must run first"
 command -v caddy >/dev/null || fail "caddy not installed"
 command -v nginx >/dev/null || fail "nginx not installed"
 
-# --- 1. nginx http: disable sites squatting 80 (Caddy) or 8080 (old backend) ---
+# ---------- diagnostics BEFORE ----------
+diag "listeners:"
+sudo ss -tlnp 2>/dev/null | grep -E ':(80|443|8080|9443|10443|18080|2019) ' || diag "(none of 80/443/8080/9443/10443/18080/2019 listening)"
+for svc in caddy nginx tgproxy; do
+  diag "$svc active=$(systemctl is-active "$svc" 2>/dev/null)"
+done
+diag "caddy unit ExecStart: $(systemctl cat caddy 2>/dev/null | grep -E '^ExecStart' | head -1)"
+diag "tgproxy unit ExecStart: $(systemctl cat tgproxy 2>/dev/null | grep -E '^ExecStart' | head -1)"
+diag "nginx listen lines:"
+sudo nginx -T 2>/dev/null | grep -E '^\s*listen\s' | sed 's/^/DIAG:   /' || true
+diag "sites-enabled: $(ls /etc/nginx/sites-enabled/ 2>/dev/null | tr '\n' ' ')"
+diag "conf.d: $(ls /etc/nginx/conf.d/ 2>/dev/null | tr '\n' ' ')"
+diag "curl 127.0.0.1:8080 -> $(short "$(curl -s --max-time 5 http://127.0.0.1:8080/ 2>/dev/null)")"
+diag "curl 127.0.0.1:18080 -> $(short "$(curl -s --max-time 5 http://127.0.0.1:18080/ 2>/dev/null)")"
+
+# ---------- locate real config files from units ----------
+CADDYFILE="$(systemctl cat caddy 2>/dev/null | grep -oE -- '--config[= ][^ ]+' | head -1 | sed -E 's/--config[= ]//')"
+[ -n "${CADDYFILE:-}" ] || CADDYFILE=/etc/caddy/Caddyfile
+diag "caddy config file: $CADDYFILE"
+PROXY_PY="$(systemctl cat tgproxy 2>/dev/null | grep -oE '/[^ ]*proxy\.py' | head -1)"
+[ -n "${PROXY_PY:-}" ] || PROXY_PY=/opt/tgproxy/proxy.py
+diag "tgproxy file: $PROXY_PY"
+[ -f "$PROXY_PY" ] || fail "$PROXY_PY missing; tg1-deploy.sh must run first"
+diag "proxy listen line: $(grep -nE 'ThreadingHTTPServer|HTTPServer|PORT *=' "$PROXY_PY" | head -2 | tr '\n' ' ')"
+
+# ---------- 1. disable nginx http sites squatting 80/8080 (all dirs) ----------
 sudo mkdir -p /etc/nginx/disabled-tg1fix
-for f in /etc/nginx/sites-enabled/*; do
+for f in /etc/nginx/sites-enabled/* /etc/nginx/conf.d/*.conf; do
   [ -e "$f" ] || continue
   if sudo grep -Eq 'listen[[:space:]]+(\[::\]:)?(80|8080)([[:space:];]|$)' "$f"; then
-    echo "disabling nginx site $f (listens on 80/8080)"
+    diag "disabling nginx site $f (listens on 80/8080)"
     sudo mv "$f" "/etc/nginx/disabled-tg1fix/$(basename "$f").$(date +%s)"
   fi
 done
 sudo rm -f /etc/nginx/sites-enabled/default
 
-# --- 2. nginx stream ALPN splitter on public 443 (as v1, known good) ---
+# ---------- 2. nginx stream ALPN splitter on public 443 ----------
 sudo mkdir -p /etc/nginx/stream.d
 sudo tee /etc/nginx/stream.d/wa-tg-split.conf >/dev/null <<'EOF'
 stream {
@@ -57,44 +86,57 @@ EOF
 if ! grep -q "stream.d" /etc/nginx/nginx.conf; then
   sudo sed -i 's|^http {|include /etc/nginx/stream.d/*.conf;\n\nhttp {|' /etc/nginx/nginx.conf
 fi
-sudo nginx -t || fail "nginx config test"
+sudo nginx -t 2>&1 | sed 's/^/DIAG: nginx-t: /' || fail "nginx config test"
 sudo systemctl enable nginx >/dev/null 2>&1 || true
-sudo systemctl restart nginx || { sudo journalctl -u nginx -n 30 --no-pager; fail "nginx restart"; }
+sudo systemctl restart nginx || { sudo journalctl -u nginx -n 15 --no-pager | sed 's/^/DIAG: /'; fail "nginx restart"; }
+diag "nginx restarted, listeners now:"
+sudo ss -tlnp 2>/dev/null | grep -E ':(80|443|8080) ' | sed 's/^/DIAG:   /' || diag "  (80/443/8080 none)"
 
-# --- 3. tgproxy on a verified-free port (8080 may stay squatted) ---
+# ---------- 3. tgproxy on a verified-free port ----------
 sudo systemctl stop tgproxy 2>/dev/null || true
-sudo pkill -f "/opt/tgproxy/proxy.py" 2>/dev/null || true
+sudo pkill -f "$PROXY_PY" 2>/dev/null || true
 sleep 1
 BACKEND=""
 for p in 18080 18081 18082 28080; do
   if ! sudo ss -tln "sport = :$p" 2>/dev/null | grep -q LISTEN; then BACKEND=$p; break; fi
 done
 [ -n "$BACKEND" ] || fail "no free backend port in 18080/18081/18082/28080"
-echo "tgproxy backend port: $BACKEND (8080 occupant left alone)"
-sudo cp /opt/tgproxy/proxy.py "/opt/tgproxy/proxy.py.bak-$(date +%s)"
-sudo sed -i -E "s/\(\"127\.0\.0\.1\",[0-9]+\)/(\"127.0.0.1\",$BACKEND)/" /opt/tgproxy/proxy.py
-grep -n "ThreadingHTTPServer" /opt/tgproxy/proxy.py || fail "proxy.py listen line not found"
+diag "tgproxy backend port: $BACKEND"
+sudo cp "$PROXY_PY" "$PROXY_PY.bak-$(date +%s)"
+# patch ("127.0.0.1", 8080) / ('127.0.0.1',8080) / PORT = 8080 variants
+sudo python3 - "$PROXY_PY" "$BACKEND" <<'PYEOF'
+import re, sys
+path, port = sys.argv[1], sys.argv[2]
+s = open(path).read()
+s2 = re.sub(r"""(["']127\.0\.0\.1["']\s*,\s*)\d+""", r"\g<1>" + port, s)
+if s2 == s:
+    s2 = re.sub(r"(?m)^(\s*PORT\s*=\s*)\d+", r"\g<1>" + port, s)
+open(path, "w").write(s2)
+print("patched" if s2 != s else "NO-PATCH-MATCH")
+PYEOF
+diag "proxy listen line now: $(grep -nE 'ThreadingHTTPServer|HTTPServer|PORT *=' "$PROXY_PY" | head -2 | tr '\n' ' ')"
 sudo systemctl daemon-reload
 sudo systemctl enable tgproxy >/dev/null 2>&1 || true
 sudo systemctl restart tgproxy || true
 backend=""
-for i in 1 2 3 4 5 6 7 8 9 10; do
+for i in $(seq 1 10); do
   backend="$(curl -s --max-time 5 "http://127.0.0.1:$BACKEND/" || true)"
   case "$backend" in *"tg mirror ok"*) break ;; esac
   sleep 1
 done
-echo "backend $BACKEND: $backend"
+diag "backend $BACKEND -> $(short "$backend")"
 case "$backend" in
   *"tg mirror ok"*) ;;
   *)
-    sudo ss -tlnp | grep -E ":($BACKEND|8080) " || true
-    sudo journalctl -u tgproxy -n 30 --no-pager || true
-    fail "tgproxy backend on $BACKEND not answering 'tg mirror ok' (got: ${backend:-empty}); screenshot this output" ;;
+    sudo ss -tlnp | grep -E ":($BACKEND|8080) " | sed 's/^/DIAG:   /' || true
+    sudo journalctl -u tgproxy -n 15 --no-pager | sed 's/^/DIAG: /' || true
+    fail "tgproxy backend on $BACKEND not 'tg mirror ok'" ;;
 esac
 
-# --- 4. Caddy: tg1 HTTPS on loopback 9443 -> new backend port ---
-sudo cp /etc/caddy/Caddyfile "/etc/caddy/Caddyfile.bak-tg1fix-$(date +%s)" 2>/dev/null || true
-sudo tee /etc/caddy/Caddyfile >/dev/null <<EOF
+# ---------- 4. Caddy: write the unit's real config, drop stale autosave ----------
+sudo cp "$CADDYFILE" "$CADDYFILE.bak-tg1fix-$(date +%s)" 2>/dev/null || true
+sudo mkdir -p "$(dirname "$CADDYFILE")"
+sudo tee "$CADDYFILE" >/dev/null <<EOF
 {
 	email dongxipaopao@gmail.com
 }
@@ -111,22 +153,40 @@ http://tg1.beipao.dpdns.org {
 	redir https://{host}{uri} permanent
 }
 EOF
-sudo caddy fmt --overwrite /etc/caddy/Caddyfile >/dev/null 2>&1 || true
-sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null || fail "caddy validate"
+sudo caddy fmt --overwrite "$CADDYFILE" >/dev/null 2>&1 || true
+sudo caddy validate --config "$CADDYFILE" --adapter caddyfile >/dev/null 2>&1 || fail "caddy validate $CADDYFILE"
+sudo systemctl stop caddy 2>/dev/null || true
+# --resume would resurrect the old config from autosave; remove it
+for d in /var/lib/caddy/.config/caddy /root/.config/caddy "$HOME/.config/caddy"; do
+  if [ -f "$d/autosave.json" ]; then diag "removing stale caddy autosave $d/autosave.json"; sudo rm -f "$d/autosave.json"; fi
+done
 sudo systemctl enable caddy >/dev/null 2>&1 || true
-sudo systemctl restart caddy || { sudo journalctl -u caddy -n 30 --no-pager; fail "caddy restart"; }
+sudo systemctl restart caddy || { sudo journalctl -u caddy -n 15 --no-pager | sed 's/^/DIAG: /'; fail "caddy restart"; }
+sleep 2
+diag "caddy active=$(systemctl is-active caddy 2>/dev/null)"
+diag "caddy running config mentions backend $BACKEND: $(curl -s --max-time 5 http://localhost:2019/config/ 2>/dev/null | grep -c "$BACKEND") time(s)"
 
-# --- 5. Client-level verification ---
+# ---------- 5. layered verification ----------
+l1="$(curl -sk --max-time 10 --resolve tg1.beipao.dpdns.org:9443:127.0.0.1 https://tg1.beipao.dpdns.org:9443/ || true)"
+diag "layer caddy-9443-loopback -> $(short "$l1")"
+l2="$(curl -sk --max-time 10 --resolve tg1.beipao.dpdns.org:443:127.0.0.1 https://tg1.beipao.dpdns.org/ || true)"
+diag "layer stream-443-loopback -> $(short "$l2")"
 web=""
-for i in 1 2 3 4 5 6 7 8 9 10; do
+for i in $(seq 1 10); do
   web="$(curl -sk --max-time 15 https://tg1.beipao.dpdns.org/ || true)"
   case "$web" in *"tg mirror ok"*) break ;; esac
   sleep 2
 done
-echo "https tg1: $web"
-echo "--- wa-proxy container (untouched, expect Up) ---"
-sudo docker ps --filter name=wa-proxy --format '{{.Names}} {{.Status}}' 2>/dev/null || echo "docker check unavailable"
+diag "layer public-https -> $(short "$web")"
+diag "wa-proxy: $(sudo docker ps --filter name=wa-proxy --format '{{.Names}} {{.Status}}' 2>/dev/null || echo 'docker check unavailable')"
 case "$web" in
-  *"tg mirror ok"*) echo "SUCCESS: tg1 restored, https://tg1.beipao.dpdns.org shows tg mirror ok (backend $BACKEND)" ;;
-  *) fail "backend ok on $BACKEND but https still not 'tg mirror ok' (got: ${web:-empty}); screenshot this output" ;;
+  *"tg mirror ok"*)
+    echo "=================================================="
+    echo "===== tg1-fix v3 SUCCESS: tg1 restored (backend $BACKEND) ====="
+    echo "==================================================" ;;
+  *)
+    case "$l1" in
+      *"tg mirror ok"*) fail "caddy loopback OK but public https not; stream/DNS layer" ;;
+      *) fail "backend OK on $BACKEND but caddy 9443 loopback not 'tg mirror ok'" ;;
+    esac ;;
 esac
